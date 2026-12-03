@@ -1,0 +1,7 @@
+.container { font-family: sans-serif; max-width: 600px; margin: auto; padding: 40px 20px; }
+.login { display: flex; justify-content: center; }
+.login-card { text-align: center; padding: 40px; border: 1px solid #ddd; border-radius: 12px; }
+.btn-microsoft { background: #0078D4; color: white; border: none; padding: 12px 24px; font-size: 16px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.btn-microsoft:hover { background: #005a9e; }
+.config { display: flex; flex-direction: column; gap: 10px; }
+input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
