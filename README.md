@@ -47,3 +47,15 @@ docker compose up --build -d
 L'image est publiée automatiquement sur GitHub Container Registry :
 - `ghcr.io/elhoussinedarrazi/onedrive-synchronizer:backend`
 - `ghcr.io/elhoussinedarrazi/onedrive-synchronizer:frontend`
+
+### Rendre l'image publique (si nécessaire)
+
+Si l'image est privée, rendez-la publique :
+1. Allez sur https://github.com/settings/packages
+2. Trouvez la package "onedrive-synchronizer"
+3. Cliquez sur "Make public"
+
+Tags disponibles :
+- `ghcr.io/elhoussinedarrazi/onedrive-synchronizer:backend`
+- `ghcr.io/elhoussinedarrazi/onedrive-synchronizer:frontend`
+- `ghcr.io/elhoussinedarrazi/onedrive-synchronizer:latest`
