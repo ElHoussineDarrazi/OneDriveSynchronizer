@@ -5,3 +5,8 @@
 .btn-microsoft:hover { background: #005a9e; }
 .config { display: flex; flex-direction: column; gap: 10px; }
 input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+.subtitle { color: #555; }
+.auth-error { color: #b3261e; background: #fdecea; border: 1px solid #f5c6c0; border-radius: 6px; padding: 10px 12px; font-size: 14px; text-align: left; }
+.dashboard { display: flex; flex-direction: column; gap: 10px; }
+.btn-secondary { background: transparent; border: 1px solid #0078D4; color: #0078D4; padding: 8px 16px; border-radius: 6px; cursor: pointer; }
+.btn-secondary:hover { background: #eef5fc; }

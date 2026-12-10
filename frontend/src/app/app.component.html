@@ -3,25 +3,32 @@
     <div class="login-card">
       <h1>OneDriveSynchronizer</h1>
       <p class="subtitle">Synchronisez vos fichiers OneDrive vers votre serveur local</p>
-      <button class="btn-microsoft" (click)="login()">
+      <p *ngIf="authLoading" class="subtitle">Vérification de la connexion…</p>
+      <button *ngIf="!authLoading" class="btn-microsoft" (click)="login()">
         <!-- Logo Microsoft simplifié -->
         <svg width="20" height="20" viewBox="0 0 21 21"><rect width="21" height="21" fill="#f25022"/><rect x="9.5" y="4" width="2" height="14" fill="#fff"/><rect x="4" y="7.5" width="14" height="2" fill="#fff"/></svg>
         Se connecter avec Microsoft
       </button>
+      <p *ngIf="authError" class="auth-error">{{ authError }}</p>
     </div>
   </div>
 
   <div *ngIf="loggedIn && !showConfigPage" class="dashboard">
     <h2>Tableau de bord</h2>
-    <button (click)="showConfig()">{{ showConfigPage ? 'Retour' : 'Configurer la synchronisation' }}</button>
+    <p class="subtitle">
+      Connecté<ng-container *ngIf="userName"> en tant que <strong>{{ userName }}</strong></ng-container><ng-container *ngIf="userMail"> ({{ userMail }})</ng-container>
+    </p>
+    <button (click)="showConfig()">Configurer la synchronisation</button>
+    <button class="btn-secondary" (click)="logout()">Se déconnecter</button>
   </div>
 
-  <div *ngIf="loggedIn && showConfig" class="config">
+  <div *ngIf="loggedIn && showConfigPage" class="config">
     <h2>Configuration de la synchronisation</h2>
     <label>Dossier source (OneDrive) :</label>
-    <input [(ngModel)]="selectedSource" placeholder="C:\Users\Nom\OneDrive" />
+    <input [(ngModel)]="selectedSource" placeholder="C:\\Users\\Nom\\OneDrive" />
     <label>Dossier cible (local) :</label>
-    <input [(ngModel)]="selectedTarget" placeholder="C:\Users\Nom\Sync" />
+    <input [(ngModel)]="selectedTarget" placeholder="C:\\Users\\Nom\\Sync" />
     <button (click)="save()">Valider</button>
+    <button class="btn-secondary" (click)="logout()">Se déconnecter</button>
   </div>
 </div>

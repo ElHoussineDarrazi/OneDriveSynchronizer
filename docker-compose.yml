@@ -1,17 +1,29 @@
-version: '3.8'
-
 services:
   backend:
-    build: .
-    target: backend
+    build:
+      context: .
+      target: backend
     container_name: onedrive-backend
     restart: unless-stopped
+    environment:
+      # Auth Microsoft (Entra ID) — définis dans un fichier .env a cote du compose
+      # (voir backend/.env.example). Laisse vide = connexion desactivee.
+      MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
+      MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
+      MICROSOFT_TENANT: ${MICROSOFT_TENANT:-consumers}
+      REDIRECT_URI: ${REDIRECT_URI:-http://192.168.1.118:3000/api/auth/callback}
+      FRONTEND_URL: ${FRONTEND_URL:-http://192.168.1.118:8080}
+      DATA_DIR: /app/data
+    volumes:
+      # Tokens Microsoft persistes entre redemarrages (refresh token de synchro)
+      - ./backend/data:/app/data
     ports:
       - "3000:3000"
 
   frontend:
-    build: .
-    target: frontend
+    build:
+      context: .
+      target: frontend
     container_name: onedrive-frontend
     restart: unless-stopped
     depends_on:
