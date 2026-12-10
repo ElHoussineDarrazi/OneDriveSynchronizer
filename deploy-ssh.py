@@ -22,8 +22,8 @@ import tempfile
 import paramiko
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
-EXCLUDE_DIRS = {".git", "node_modules", "dist", ".angular"}
-EXCLUDE_FILES = {"deploy-ssh.py"}
+EXCLUDE_DIRS = {".git", "node_modules", "dist", ".angular", "data"}
+EXCLUDE_FILES = {"deploy-ssh.py", ".env"}
 
 
 def build_archive() -> str:
@@ -113,6 +113,18 @@ def main() -> int:
         if rc != 0:
             print(f"ÉCHEC extraction (code {rc})", file=sys.stderr)
             return 1
+
+        # Déployer le .env local séparément (jamais dans l'archive ci-dessus)
+        local_env = os.path.join(PROJECT_DIR, ".env")
+        remote_env = f"{remote_dir}/.env"
+        if os.path.exists(local_env):
+            env_b64 = base64.b64encode(open(local_env, "rb").read()).decode()
+            if _run(f"printf '%s' '{env_b64}' | base64 -d > {remote_env} && chmod 600 {remote_env}") != 0:
+                print("ÉCHEC transfert .env", file=sys.stderr)
+                return 1
+            print(f".env déployé sur {remote_env} (chmod 600)")
+        else:
+            print("AVERTISSEMENT : aucun .env local trouvé, auth Microsoft non configurée sur le NAS", file=sys.stderr)
 
         rc = run(client, f"cd {remote_dir} && docker compose up -d --build")
         if rc != 0:
