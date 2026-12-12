@@ -1,4 +1,4 @@
-.container { font-family: sans-serif; max-width: 600px; margin: auto; padding: 40px 20px; }
+.container { font-family: sans-serif; max-width: 760px; margin: auto; padding: 40px 20px; }
 .login { display: flex; justify-content: center; }
 .login-card { text-align: center; padding: 40px; border: 1px solid #ddd; border-radius: 12px; }
 .btn-microsoft { background: #0078D4; color: white; border: none; padding: 12px 24px; font-size: 16px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
@@ -10,3 +10,29 @@ input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
 .dashboard { display: flex; flex-direction: column; gap: 10px; }
 .btn-secondary { background: transparent; border: 1px solid #0078D4; color: #0078D4; padding: 8px 16px; border-radius: 6px; cursor: pointer; }
 .btn-secondary:hover { background: #eef5fc; }
+.btn-secondary:disabled { opacity: 0.5; cursor: default; }
+.btn-small { padding: 4px 10px; font-size: 13px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.status-card { border: 1px solid #ddd; border-radius: 10px; padding: 16px 20px; background: #fafafa; }
+.status-card h3 { margin-top: 0; }
+.success { color: #137333; background: #e6f4ea; border: 1px solid #a3d9b1; border-radius: 6px; padding: 10px 12px; font-size: 14px; }
+.error-list { color: #b3261e; font-size: 13px; margin: 4px 0 0; padding-left: 18px; }
+
+.config-page { display: flex; flex-direction: column; gap: 16px; }
+.browse-card, .config-form { border: 1px solid #ddd; border-radius: 10px; padding: 16px 20px; }
+.browse-card h3, .config-form h3 { margin-top: 0; }
+.browse-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.browse-path { background: #f0f0f0; border-radius: 4px; padding: 4px 8px; font-size: 13px; }
+.drive-list { list-style: none; margin: 0; padding: 0; }
+.drive-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #eee; }
+.drive-list li.selected { background: #eef5fc; }
+.item-icon { width: 22px; text-align: center; }
+.item-name { flex: 1; word-break: break-all; }
+.item-meta { color: #888; font-size: 12px; white-space: nowrap; }
+.badge { background: #137333; color: white; border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+.linklike { background: none; border: none; color: #0078D4; cursor: pointer; font: inherit; padding: 0; text-align: left; }
+.linklike:hover { text-decoration: underline; }
+.config-form { display: flex; flex-direction: column; gap: 8px; }
+.config-form label { font-weight: 600; font-size: 14px; }
+.config-form .checkbox { font-weight: normal; display: flex; align-items: center; gap: 8px; }
+code { background: #f0f0f0; border-radius: 4px; padding: 1px 6px; font-size: 13px; }

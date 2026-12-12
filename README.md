@@ -1,14 +1,21 @@
 # OneDriveSynchronizer
 
-Synchronise le contenu de OneDrive vers le serveur local.
+Synchronise le contenu de OneDrive vers le serveur local (NAS / CasaOS), en
+miroir du chemin OneDrive complet.
 
 ## Structure
-- `backend/` : API Express (Node.js) — synchronisation avec OneDrive
-- `frontend/` : application Angular
+- `backend/` : API Express (Node.js) — authentification Microsoft + synchronisation OneDrive (Microsoft Graph)
+- `frontend/` : application Angular (login Microsoft, navigateur OneDrive, configuration et lancement de la synchro)
 
 ## Démarrage rapide (local)
 Backend : `cd backend && npm install && npm start`
-Frontend : `cd frontend && npm install && npm start` (port 4200)
+Frontend : `cd frontend && npm install && npm start` (port 4200, proxy `/api/` à configurer vers le backend si besoin)
+
+### Tests backend
+```bash
+cd backend && npm test
+# node --test : stores, moteur de synchro (faux Graph en mémoire), routes HTTP
+```
 
 ## Installation sur CasaOS (Docker)
 
@@ -23,10 +30,7 @@ Depuis le dossier du projet sur le NAS :
 ```bash
 docker compose up -d
 ```
-Le docker-compose utilise les images pré-construites depuis GHCR (tags `:backend` et `:frontend`). Pour forcer le build local :
-```bash
-docker compose up --build -d
-```
+Le docker-compose build les images localement (voir `Dockerfile` multi-stage). Pour utiliser les images pré-construites GHCR, remplacez les blocs `build:` par `image: ghcr.io/elhoussinedarrazi/onedrive-synchronizer:backend` / `:frontend`.
 
 ### Services
 - **backend** : API Express (port 3000)
@@ -34,14 +38,67 @@ docker compose up --build -d
 
 ### Fichiers Docker
 - `Dockerfile` : build multi-stage (backend + frontend)
-- `docker-compose.yml` : orchestration (images GHCR + build local en fallback)
+- `docker-compose.yml` : orchestration (build local)
 - `nginx.conf` : configuration nginx (serveur statique + proxy /api/)
 - `casaos.json` : configuration pour l'interface CasaOS
 - `install.sh` : instructions d'installation
 
+### Volumes et dossier de synchronisation
+Le backend persiste son état dans `/app/data` (volume `./backend/data`) :
+tokens Microsoft (`tokens.json`), configuration de synchro (`config.json`)
+et état du delta Graph (`state.json`), tous en permissions `0600`.
+
+Les fichiers téléchargés sont écrits sous `SYNC_DIR` (défaut dans le
+conteneur : `/app/sync`), monté depuis le chemin hôte
+`ONEDRIVE_SYNC_HOST_DIR` (défaut : `./sync` à côté du compose). Exemple NAS :
+
+```bash
+ONEDRIVE_SYNC_HOST_DIR=/volume1/docker/OneDriveSync docker compose up -d
+```
+
+Sémantique (miroir) : le chemin OneDrive complet est reproduit sous
+`SYNC_DIR[/<targetSubdir>]`. Source `/Documents`, fichier `doc.txt` →
+`SYNC_DIR/Documents/doc.txt`.
+
 ### Fonctionnalités de l'application
 - Page de login avec bouton "Se connecter avec Microsoft" (OAuth 2.0 Microsoft / Entra ID, tenant `consumers` = comptes personnels)
-- Après login : configuration de la synchronisation (choix du dossier source OneDrive et du dossier cible local)
+- Après login : **navigateur OneDrive** (parcours des dossiers, sélection de la source)
+- Configuration de la synchronisation : dossier source OneDrive, sous-dossier cible local optionnel, application ou non des suppressions distantes
+- Lancement manuel de la synchro (+ « Forcer un rescan complet ») et affichage du statut du dernier run
+
+### Synchronisation (backend)
+Le moteur (`backend/src/syncEngine.js`) utilise le **delta Graph**
+(`GET /me/drive/root:/<dossier>:/delta`) : chaque run ne traite que les
+changements récents. Le `deltaLink` est persisté dans `state.json` et
+invalidé automatiquement si la configuration change.
+
+Garanties :
+- Téléchargement vers `<fichier>.part` puis rename atomique, contrôle de taille
+- Anti path-traversal : les noms distants sont nettoyés (`backend/src/safePath.js`) et tout chemin hors de `SYNC_DIR` est rejeté
+- Fichiers inchangés sautés par comparaison de taille (skip rapide)
+- Suppressions distantes appliquées en local uniquement si `includeDeleted` est activé
+
+Endpoints backend :
+| Méthode | Route | Rôle |
+|---------|-------|------|
+| GET | `/api/auth/login` | Redirection vers la connexion Microsoft |
+| GET | `/api/auth/callback` | Retour OAuth, stockage des tokens |
+| GET | `/api/auth/status` | `{ configured, authenticated, user }` |
+| POST | `/api/auth/logout` | Suppression des tokens |
+| GET | `/api/drive` | Infos du lecteur OneDrive |
+| GET | `/api/drive/root/children` | Contenu de la racine |
+| GET | `/api/drive/browse?path=/Dossier` | Enfants directs d'un dossier (navigateur UI) |
+| GET | `/api/sync/config` | `{ config }` courante (ou `null`) |
+| POST | `/api/sync/config` | Persiste `{ sourcePath, targetSubdir, includeDeleted }` |
+| GET | `/api/sync/status` | `{ running, config, syncDir, lastRunAt, lastStats, lastErrors, hasDeltaLink }` |
+| POST | `/api/sync/run` | Lance un run (corps optionnel : `{ forceFull: true }` pour un rescan complet) |
+| GET | `/api/health` | `ok` |
+
+#### Limites connues du MVP
+- Déclenchement manuel uniquement (pas de planification automatique ni de webhook temps réel)
+- Skip par **taille** uniquement (un fichier modifié sans changement de taille n'est pas re-téléchargé) ; le rescan complet force tout
+- Pas de reprise des gros fichiers interrompus (le `.part` est simplement retéléchargé au run suivant)
+- Mono-utilisateur (un seul compte Microsoft à la fois)
 
 ### Authentification Microsoft (obligatoire pour OneDrive)
 
@@ -70,15 +127,13 @@ MICROSOFT_CLIENT_SECRET=*** du secret client>
 MICROSOFT_TENANT=consumers
 REDIRECT_URI=http://192.168.1.118:3000/api/auth/callback
 FRONTEND_URL=http://192.168.1.118:8080
+SYNC_DIR=/app/sync
+ONEDRIVE_SYNC_HOST_DIR=/volume1/docker/OneDriveSync
 ```
 
 ou en variables d'environnement du service `backend` dans `docker-compose.yml`.
 Les tokens (dont le *refresh token*, indispensable à la synchro en tâche de fond)
 sont stockés dans `backend/data/tokens.json` (volume Docker, permissions 600).
-
-Endpoints backend : `GET /api/auth/login` · `GET /api/auth/callback` ·
-`GET /api/auth/status` · `POST /api/auth/logout` · `GET /api/drive` ·
-`GET /api/drive/root/children`.
 
 ### Images Docker (GHCR)
 L'image est publiée automatiquement sur GitHub Container Registry :

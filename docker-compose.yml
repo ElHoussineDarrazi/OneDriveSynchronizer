@@ -14,9 +14,18 @@ services:
       REDIRECT_URI: ${REDIRECT_URI:-http://192.168.1.118:3000/api/auth/callback}
       FRONTEND_URL: ${FRONTEND_URL:-http://192.168.1.118:8080}
       DATA_DIR: /app/data
+      # Racine locale des fichiers synchronises (dans le conteneur).
+      # Montee en volume ci-dessous : les fichiers survivent aux recreations.
+      SYNC_DIR: /app/sync
     volumes:
-      # Tokens Microsoft persistes entre redemarrages (refresh token de synchro)
+      # Tokens Microsoft + configuration + etat de synchro (deltaLink)
+      # persistes entre redemarrages (refresh token indispensable a la synchro).
       - ./backend/data:/app/data
+      # Fichiers OneDrive telecharges : miroir du chemin OneDrive complet
+      # sous SYNC_DIR[/<targetSubdir>]. Le chemin hote est configurable :
+      #   ONEDRIVE_SYNC_HOST_DIR=/volume1/OneDriveSync docker compose up -d
+      # ou via le fichier .env a cote du compose.
+      - ${ONEDRIVE_SYNC_HOST_DIR:-./sync}:/app/sync
     ports:
       - "3000:3000"
 

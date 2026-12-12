@@ -6,3 +6,6 @@ backend/data/
 .env
 __pycache__/
 *.pyc
+# Fichiers synchronises depuis OneDrive (volume Docker, jamais commites)
+sync/
+backend/sync/

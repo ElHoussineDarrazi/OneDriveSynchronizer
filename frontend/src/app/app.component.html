@@ -18,17 +18,104 @@
     <p class="subtitle">
       Connecté<ng-container *ngIf="userName"> en tant que <strong>{{ userName }}</strong></ng-container><ng-container *ngIf="userMail"> ({{ userMail }})</ng-container>
     </p>
-    <button (click)="showConfig()">Configurer la synchronisation</button>
-    <button class="btn-secondary" (click)="logout()">Se déconnecter</button>
+
+    <div *ngIf="syncStatus" class="status-card">
+      <h3>État de la synchronisation</h3>
+      <p *ngIf="syncStatus.config">
+        Source : <code>{{ syncStatus.config.sourcePath }}</code>
+        <ng-container *ngIf="syncStatus.config.targetSubdir"> → <code>{{ syncStatus.syncDir }}/{{ syncStatus.config.targetSubdir }}</code></ng-container>
+        <ng-container *ngIf="!syncStatus.config.targetSubdir"> → <code>{{ syncStatus.syncDir }}</code></ng-container>
+      </p>
+      <p *ngIf="!syncStatus.config" class="subtitle">Aucune synchronisation configurée pour le moment.</p>
+      <p *ngIf="syncStatus.lastRunAt">
+        Dernier run : {{ syncStatus.lastRunAt | date:'dd/MM/yyyy HH:mm' }}
+        <ng-container *ngIf="syncStatus.lastStats">
+          — {{ syncStatus.lastStats.downloaded }} téléchargé(s),
+          {{ syncStatus.lastStats.skipped }} inchangé(s),
+          {{ syncStatus.lastStats.deleted }} supprimé(s),
+          {{ syncStatus.lastStats.errors }} erreur(s)
+        </ng-container>
+      </p>
+      <p *ngIf="syncStatus.lastErrors && syncStatus.lastErrors.length">
+        Erreurs du dernier run :
+      </p>
+      <ul *ngIf="syncStatus.lastErrors && syncStatus.lastErrors.length" class="error-list">
+        <li *ngFor="let e of syncStatus.lastErrors">{{ e.name }} — {{ e.message }}</li>
+      </ul>
+    </div>
+
+    <div class="actions">
+      <button (click)="showConfig()">Configurer la synchronisation</button>
+      <button class="btn-secondary" (click)="refreshSyncStatus()">Actualiser l'état</button>
+      <button class="btn-secondary" (click)="logout()">Se déconnecter</button>
+    </div>
   </div>
 
-  <div *ngIf="loggedIn && showConfigPage" class="config">
+  <div *ngIf="loggedIn && showConfigPage" class="config-page">
     <h2>Configuration de la synchronisation</h2>
-    <label>Dossier source (OneDrive) :</label>
-    <input [(ngModel)]="selectedSource" placeholder="C:\\Users\\Nom\\OneDrive" />
-    <label>Dossier cible (local) :</label>
-    <input [(ngModel)]="selectedTarget" placeholder="C:\\Users\\Nom\\Sync" />
-    <button (click)="save()">Valider</button>
-    <button class="btn-secondary" (click)="logout()">Se déconnecter</button>
+
+    <section class="browse-card">
+      <h3>Dossier OneDrive source</h3>
+      <p class="subtitle">Parcourez vos dossiers, puis sélectionnez-en un comme source de synchronisation.</p>
+
+      <div class="browse-bar">
+        <button class="btn-secondary btn-small" (click)="goParent()" [disabled]="browsePath === '/'">⬆ Dossier parent</button>
+        <code class="browse-path">{{ browsePath }}</code>
+        <button class="btn-small" (click)="selectCurrentAsSource()">Utiliser ce dossier</button>
+      </div>
+
+      <p *ngIf="browseLoading" class="subtitle">Chargement…</p>
+      <p *ngIf="browseError" class="auth-error">{{ browseError }}</p>
+      <p *ngIf="!browseLoading && !browseError && browseItems.length === 0" class="subtitle">Dossier vide.</p>
+
+      <ul *ngIf="!browseLoading" class="drive-list">
+        <li *ngFor="let item of browseItems" [class.selected]="isSelected(item)">
+          <span class="item-icon">{{ item.folder ? '📁' : '📄' }}</span>
+          <button *ngIf="item.folder" class="item-name linklike" (click)="openFolder(item)">{{ item.name }}</button>
+          <span *ngIf="!item.folder" class="item-name">{{ item.name }}</span>
+          <span class="item-meta" *ngIf="!item.folder">{{ formatSize(item.size) }}</span>
+          <span class="item-meta" *ngIf="item.lastModifiedDateTime">{{ item.lastModifiedDateTime | date:'dd/MM/yyyy' }}</span>
+          <button *ngIf="item.folder" class="btn-secondary btn-small" (click)="selectAsSource(item)">Choisir</button>
+          <span *ngIf="isSelected(item)" class="badge">source ✓</span>
+        </li>
+      </ul>
+    </section>
+
+    <section class="config-form">
+      <h3>Destination locale (NAS)</h3>
+      <label>Dossier source OneDrive :</label>
+      <input [(ngModel)]="selectedSource" placeholder="/Documents" />
+      <label>Sous-dossier cible sous le dossier de synchronisation (vide = racine) :</label>
+      <input [(ngModel)]="targetSubdir" placeholder="archive-2026" />
+      <label class="checkbox">
+        <input type="checkbox" [(ngModel)]="includeDeleted" />
+        Appliquer aussi les suppressions distantes (sinon les fichiers locaux sont conservés)
+      </label>
+
+      <div class="actions">
+        <button (click)="saveConfig()">Enregistrer la configuration</button>
+        <button class="btn-secondary" (click)="runSync(false)" [disabled]="syncing">Synchroniser maintenant</button>
+        <button class="btn-secondary" (click)="runSync(true)" [disabled]="syncing">Forcer un rescan complet</button>
+      </div>
+
+      <p *ngIf="configSaved" class="success">Configuration enregistrée ✓</p>
+      <p *ngIf="configError" class="auth-error">{{ configError }}</p>
+      <p *ngIf="syncing" class="subtitle">Synchronisation en cours…</p>
+      <p *ngIf="syncError" class="auth-error">{{ syncError }}</p>
+      <div *ngIf="syncResult" class="status-card">
+        <p>
+          Terminé : {{ syncResult.downloaded }} téléchargé(s),
+          {{ syncResult.skipped }} inchangé(s),
+          {{ syncResult.deleted }} supprimé(s),
+          {{ syncResult.errors }} erreur(s)
+          <ng-container *ngIf="syncResult.finishedAt">— {{ syncResult.finishedAt | date:'dd/MM/yyyy HH:mm:ss' }}</ng-container>
+        </p>
+      </div>
+    </section>
+
+    <div class="actions">
+      <button class="btn-secondary" (click)="backToDashboard()">← Retour au tableau de bord</button>
+      <button class="btn-secondary" (click)="logout()">Se déconnecter</button>
+    </div>
   </div>
 </div>
