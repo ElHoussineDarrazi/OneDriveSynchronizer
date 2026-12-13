@@ -4,6 +4,8 @@ dist/
 backend/.env
 backend/data/
 .env
+# Certificat TLS du NAS (cle privee : ne jamais commiter)
+certs/
 __pycache__/
 *.pyc
 # Fichiers synchronises depuis OneDrive (volume Docker, jamais commites)

@@ -23,7 +23,7 @@ cd backend && npm test
 1. Copier le dossier du projet sur le NAS CasaOS
 2. Dans l'interface CasaOS (Docker), cliquer sur "Ajouter un service" et choisir **Fichier** (ou collez le contenu)
 3. Sélectionner le fichier `casaos.json` → l'interface configure automatiquement les services backend et frontend
-4. L'application sera accessible sur http://<NAS>:8080
+4. L'application sera accessible sur https://<NAS>:9443 (HTTPS auto-signé, voir « HTTPS » ci-dessous ; http://<NAS>:8080 redirige vers HTTPS)
 
 ### Méthode 2 : ligne de commande (docker compose)
 Depuis le dossier du projet sur le NAS :
@@ -34,12 +34,35 @@ Le docker-compose build les images localement (voir `Dockerfile` multi-stage). P
 
 ### Services
 - **backend** : API Express (port 3000)
-- **frontend** : interface Angular servée par nginx (port 8080), avec proxy `/api/` vers le backend
+- **frontend** : interface Angular servée par nginx (HTTP 8080 → redirection HTTPS, HTTPS 9443), avec proxy `/api/` vers le backend
+
+### HTTPS (recommandé, certificat auto-signé pour l'IP du NAS)
+
+Le frontend nginx sert le HTTPS sur le port hôte **9443** (défaut ; le 8443 est souvent déjà pris par Pi-hole sur CasaOS/DietPi) et redirige le HTTP 8080 vers HTTPS. Le certificat est **auto-signé pour l'IP LAN du NAS** : le navigateur affichera un avertissement « connexion non privée » la première fois — cliquer sur « Avancer / Continuer » une seule fois suffit. La clé privée est générée **sur le NAS** et n'est jamais transmise ni commitée (`certs/` est dans `.gitignore` et exclu de l'archive de `deploy-ssh.py`).
+
+Génération du certificat sur le NAS (à faire une seule fois) :
+
+```bash
+mkdir -p ./certs
+openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes \
+  -keyout ./certs/privkey.pem -out ./certs/fullchain.pem \
+  -subj '/CN=<IP-DU-NAS>' \
+  -addext 'subjectAltName=IP:<IP-DU-NAS>,DNS:localhost,IP:127.0.0.1'
+chmod 600 ./certs/privkey.pem && chmod 644 ./certs/fullchain.pem
+docker compose up -d --build
+```
+
+- Port hôte HTTPS configurable via `HTTPS_HOST_PORT` (`.env` à côté du compose, défaut 9443) ; il doit rester cohérent avec `FRONTEND_URL=https://<NAS>:<HTTPS_HOST_PORT>`.
+- `REDIRECT_URI` : si le callback OAuth passe par le proxy HTTPS du frontend, enregistrer **`https://<NAS>:<HTTPS_HOST_PORT>/api/auth/callback`** dans Microsoft Entra (plateforme Web), puis mettre exactement la même valeur dans le `.env` du NAS — les deux doivent être **identiques au caractère près**. Garder l'ancien `http://<NAS>:3000/api/auth/callback` enregistré pendant la transition, puis le retirer une fois le login vérifié.
+- **Sans certificat** monté dans `./certs`, le conteneur bascule automatiquement en **HTTP pur** sur le port 80 (fallback `nginx-http.conf`) : l'image GHCR reste utilisable telle quelle en dev/test, sans openssl ni volume.
+- Implémentation : `nginx.conf.template` est substitué au démarrage par `docker-entrypoint.sh` (`${HTTPS_HOST_PORT}`), aucun rebuild nécessaire pour changer de port.
 
 ### Fichiers Docker
 - `Dockerfile` : build multi-stage (backend + frontend)
 - `docker-compose.yml` : orchestration (build local)
-- `nginx.conf` : configuration nginx (serveur statique + proxy /api/)
+- `nginx.conf.template` : configuration nginx HTTPS (template, substitué au démarrage)
+- `nginx-http.conf` : fallback HTTP pur si aucun certificat n'est monté
+- `docker-entrypoint.sh` : choisit HTTPS (certs présents) ou HTTP au démarrage du frontend
 - `casaos.json` : configuration pour l'interface CasaOS
 - `install.sh` : instructions d'installation
 
@@ -92,6 +115,10 @@ Endpoints backend :
 | POST | `/api/sync/config` | Persiste `{ sourcePath, targetSubdir, includeDeleted }` |
 | GET | `/api/sync/status` | `{ running, config, syncDir, lastRunAt, lastStats, lastErrors, hasDeltaLink }` |
 | POST | `/api/sync/run` | Lance un run (corps optionnel : `{ forceFull: true }` pour un rescan complet) |
+| POST | `/api/sync/run?async=1` | Lance en arrière-plan (202), progression via SSE |
+| POST | `/api/sync/cancel` | Annule le run async en cours |
+| GET | `/api/sync/events` | Flux SSE de progression en temps réel |
+| GET | `/api/sync/history` | Historique des runs |
 | GET | `/api/health` | `ok` |
 
 #### Limites connues du MVP

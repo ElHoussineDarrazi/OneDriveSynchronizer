@@ -1,0 +1,50 @@
+# Configuration nginx du frontend (template).
+#
+# Substitution au demarrage : le script d'entree de conteneur
+# (docker-entrypoint.sh) substitue ${HTTPS_HOST_PORT} au demarrage, puis
+# ecrit le resultat dans /etc/nginx/conf.d/default.conf.
+#
+# - HTTPS_HOST_PORT : port HOTE publie vers le 443 du conteneur
+#   (defaut 9443 ; le 8443 etant souvent pris par Pi-hole sur CasaOS/DietPi).
+#
+# Si aucun certificat n'est monte dans /etc/nginx/certs, docker-entrypoint.sh
+# utilise nginx-http.conf (fallback HTTP pur) a la place: l'image reste
+# utilisable telle quelle (ex. GHCR sans certs).
+
+server {
+    listen 80;
+    server_name _;
+
+    # Tout le HTTP passe en HTTPS (port hote ${HTTPS_HOST_PORT} -> 443 conteneur).
+    return 301 https://$host:${HTTPS_HOST_PORT}$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name _;
+
+    ssl_certificate     /etc/nginx/certs/fullchain.pem;
+    ssl_certificate_key /etc/nginx/certs/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers on;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 10m;
+
+    # 497 = le client a envoye du HTTP pur sur le port HTTPS : on redirige.
+    error_page 497 https://$host:${HTTPS_HOST_PORT}$request_uri;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location /api/ {
+        proxy_pass http://backend:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
