@@ -32,6 +32,10 @@ function isConfigured() {
   return Boolean(CLIENT_ID && CLIENT_SECRET && REDIRECT_URI);
 }
 
+function isFakeGraphEnabled() {
+  return process.env.ODS_FAKE_GRAPH === '1';
+}
+
 function frontendRedirect(error, extra) {
   const params = new URLSearchParams();
   if (error) params.set('authError', error);
@@ -259,5 +263,62 @@ router.get('/drive/root/children', async function (req, res) {
   }
 });
 
+function buildBrowseGraphClient() {
+  if (isFakeGraphEnabled()) {
+    return {
+      async listFolderChildren(folderPath) {
+        if (!folderPath || folderPath === '/') {
+          return [
+            { id: 'd1', name: 'Documents', folder: true, size: null, lastModifiedDateTime: null, path: '/Documents' },
+            { id: 'f1', name: 'fake.txt', folder: false, size: 13, lastModifiedDateTime: null, path: '/fake.txt' },
+          ];
+        }
+        if (folderPath === '/Documents') {
+          return [{ id: 'f2', name: 'note.txt', folder: false, size: 9, lastModifiedDateTime: null, path: '/Documents/note.txt' }];
+        }
+        return [];
+      },
+    };
+  }
+  var factory = require('./graphClient');
+  return factory.createGraphClient({ getAccessToken: getValidAccessToken });
+}
+
+// GET /api/drive/browse?path=/Dossier -> enfants directs d'un dossier OneDrive
+// (navigateur de dossiers cote frontend). Path absent => racine.
+router.get('/drive/browse', async function (req, res) {
+  var requested = String(req.query.path || '/');
+  if (requested.indexOf('..') !== -1) {
+    return res.status(400).json({ error: 'invalid_path', detail: "Le chemin ne doit pas contenir '..'" });
+  }
+  if (requested.charAt(0) !== '/') requested = '/' + requested;
+  if (!isFakeGraphEnabled() && !isConfigured()) {
+    return res.status(503).json({ error: 'auth_not_configured' });
+  }
+  try {
+    var client = buildBrowseGraphClient();
+    var listed = await client.listFolderChildren(requested);
+    var items = listed.map(function (item) {
+      return {
+        id: item.id,
+        name: item.name,
+        folder: Boolean(item.folder),
+        size: item.size != null ? item.size : null,
+        lastModifiedDateTime: item.lastModifiedDateTime || null,
+        path: item.path || ((requested === '/' ? '' : requested) + '/' + item.name),
+      };
+    });
+    return res.json({ path: requested, items: items });
+  } catch (err) {
+    if (err.code === 'not_authenticated') {
+      return res.status(401).json({ error: 'not_authenticated', detail: err.message });
+    }
+    console.error('[auth] /drive/browse :', err.message);
+    return res.status(502).json({ error: 'graph_unavailable', detail: err.message });
+  }
+});
+
 module.exports = router;
 module.exports.isConfigured = isConfigured;
+module.exports.getValidAccessToken = getValidAccessToken;
+module.exports.graphGet = graphGet;

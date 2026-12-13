@@ -4,32 +4,51 @@ const path = require('path');
 /**
  * Stockage persistant (JSON) des tokens Microsoft de l'utilisateur connecte.
  * Fichier : DATA_DIR/tokens.json (defaut : backend/data)
+ *
+ * Ecriture atomique via fichier temporaire + rename, permissions 0600.
+ * Lecture tolerante : fichier absent ou corrompu => null (jamais d'exception).
  */
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
-const TOKEN_FILE = path.join(DATA_DIR, 'tokens.json');
+
+function dataDir() {
+  return process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+}
+
+function tokenFile() {
+  return path.join(dataDir(), 'tokens.json');
+}
 
 function ensureDir() {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  var dir = dataDir();
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
 
 function loadTokens() {
   try {
-    if (!fs.existsSync(TOKEN_FILE)) return null;
-    return JSON.parse(fs.readFileSync(TOKEN_FILE, 'utf8'));
-  } catch {
+    var file = tokenFile();
+    if (!fs.existsSync(file)) return null;
+    var parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!parsed || typeof parsed !== 'object') return null;
+    return parsed;
+  } catch (e) {
     return null;
   }
 }
 
 function saveTokens(tokens) {
   ensureDir();
-  fs.writeFileSync(TOKEN_FILE, JSON.stringify(tokens, null, 2), { mode: 0o600 });
+  var file = tokenFile();
+  var tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(tokens, null, 2) + '\n', { mode: 0o600 });
+  try { fs.chmodSync(tmp, 0o600); } catch (e) { /* best effort (Windows) */ }
+  fs.renameSync(tmp, file);
+  try { fs.chmodSync(file, 0o600); } catch (e) { /* best effort */ }
 }
 
 function clearTokens() {
   try {
-    if (fs.existsSync(TOKEN_FILE)) fs.unlinkSync(TOKEN_FILE);
-  } catch {
+    var file = tokenFile();
+    if (fs.existsSync(file)) fs.unlinkSync(file);
+  } catch (e) {
     // ignore
   }
 }
@@ -40,4 +59,12 @@ function isTokenExpired(tokens, skewMs) {
   return Date.now() > tokens.expiresAt - skew;
 }
 
-module.exports = { loadTokens: loadTokens, saveTokens: saveTokens, clearTokens: clearTokens, isTokenExpired: isTokenExpired, DATA_DIR: DATA_DIR };
+module.exports = {
+  loadTokens: loadTokens,
+  saveTokens: saveTokens,
+  clearTokens: clearTokens,
+  isTokenExpired: isTokenExpired,
+  DATA_DIR: dataDir(),
+  dataDir: dataDir,
+  tokenFile: tokenFile,
+};
