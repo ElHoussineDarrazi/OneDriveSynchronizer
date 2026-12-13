@@ -22,7 +22,7 @@ import tempfile
 import paramiko
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
-EXCLUDE_DIRS = {".git", "node_modules", "dist", ".angular", "data"}
+EXCLUDE_DIRS = {".git", "node_modules", "dist", ".angular", "data", "certs"}
 EXCLUDE_FILES = {"deploy-ssh.py", ".env"}
 
 
@@ -140,9 +140,25 @@ def main() -> int:
         rc = run(client, "curl -s -m 10 http://127.0.0.1:3000/api/health; echo")
         if rc != 0:
             healthy = False
-        rc = run(client, "curl -s -o /dev/null -w 'frontend HTTP %{http_code}\n' -m 10 http://127.0.0.1:8080/")
+        rc = run(client, "curl -s -o /dev/null -w 'frontend HTTP %{http_code}\\n' -m 10 http://127.0.0.1:8080/")
         if rc != 0:
             healthy = False
+
+        # Verification HTTPS (si un certificat est monte dans ./certs sur le NAS) :
+        # - https://127.0.0.1:9443/api/health doit repondre ok
+        # - http://127.0.0.1:8080 doit rediriger (301) vers HTTPS
+        # En l'absence de certificat, l'entrypoint sert du HTTP pur : on ne
+        # fait pas echouer le deploiement, on signale juste le mode.
+        https_port = os.environ.get("HTTPS_HOST_PORT", "9443")
+        rc_h = run(client, f"curl -sk -m 10 https://127.0.0.1:{https_port}/api/health; echo")
+        if rc_h == 0:
+            rc_r = run(client, "curl -s -m 10 -o /dev/null -w 'HTTP %{http_code} -> %{redirect_url}\\n' http://127.0.0.1:8080/")
+            if rc_r != 0:
+                healthy = False
+        else:
+            print("\n[HTTPS] curl vers le port HTTPS echoue : aucun certificat monte ? "
+                  "Le frontend sert en HTTP pur sur 8080 (fallback). "
+                  "Pour activer le HTTPS, genere un certificat dans ./certs sur le NAS (voir README).")
 
         print("\n=== DÉPLOIEMENT TERMINÉ ===" if healthy else "\n=== DÉPLOIEMENT TERMINÉ AVEC ERREURS ===")
         return 0 if healthy else 1

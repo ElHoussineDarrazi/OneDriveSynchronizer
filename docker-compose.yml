@@ -12,7 +12,7 @@ services:
       MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
       MICROSOFT_TENANT: ${MICROSOFT_TENANT:-consumers}
       REDIRECT_URI: ${REDIRECT_URI:-http://192.168.1.118:3000/api/auth/callback}
-      FRONTEND_URL: ${FRONTEND_URL:-http://192.168.1.118:8080}
+      FRONTEND_URL: ${FRONTEND_URL:-https://192.168.1.118:9443}
       DATA_DIR: /app/data
       # Racine locale des fichiers synchronises (dans le conteneur).
       # Montee en volume ci-dessous : les fichiers survivent aux recreations.
@@ -37,5 +37,18 @@ services:
     restart: unless-stopped
     depends_on:
       - backend
+    environment:
+      # Port HOTE du HTTPS : doit correspondre au mapping ci-dessous.
+      # Defaut 9443 (8443 est souvent pris par Pi-hole sur CasaOS/DietPi).
+      HTTPS_HOST_PORT: ${HTTPS_HOST_PORT:-9443}
     ports:
-      - "8080:80"
+      # HTTP : redirection 301 vers HTTPS si un certificat est monte
+      # (fallback HTTP pur sinon, voir docker-entrypoint.sh).
+      - "${HTTPS_HTTP_PORT:-8080}:80"
+      # HTTPS (443 dans le conteneur) : certificat auto-signe genere sur le NAS,
+      # monte depuis ./certs (jamais commite, voir .gitignore).
+      - "${HTTPS_HOST_PORT:-9443}:443"
+    volumes:
+      # Certificat TLS du NAS (genere sur place, cle privee jamais transmise).
+      # Absent = l'entrypoint bascule en HTTP pur sur le port 80.
+      - ./certs:/etc/nginx/certs:ro

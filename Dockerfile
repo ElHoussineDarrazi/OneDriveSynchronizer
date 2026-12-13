@@ -18,6 +18,11 @@ CMD ["node", "src/index.js"]
 # Étape 3 : image frontend (nginx)
 FROM nginx:alpine AS frontend
 COPY --from=frontend-build /app/dist/onedrive-synchronizer-frontend/browser /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
+# Config nginx : template HTTPS (substitué au démarrage par l'entrypoint
+# selon HTTPS_HOST_PORT) + fallback HTTP pur si aucun certificat n'est monté.
+COPY nginx.conf.template /etc/nginx/nginx.conf.template
+COPY nginx-http.conf /etc/nginx/nginx-http.conf
+COPY docker-entrypoint.sh /docker-entrypoint.sh
+RUN chmod +x /docker-entrypoint.sh
+EXPOSE 80 443
+ENTRYPOINT ["/docker-entrypoint.sh"]
