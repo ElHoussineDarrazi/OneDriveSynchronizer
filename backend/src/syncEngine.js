@@ -16,6 +16,18 @@ const historyStore = require('./historyStore');
  *   les fichiers dont la taille locale est deja egale a la taille distante
  *   (skip rapide, suffisant pour un MVP mono-utilisateur). La presence du
  *   deltaLink persiste entre les runs (stateStore) evite les rescans complets.
+ *   IMPORTANT : le delta Graph ne fournit PAS `@microsoft.graph.downloadUrl`
+ *   sur les items (ce champ n'apparait que sur un GET unitaire). Le moteur
+ *   resout donc l'URL par l'id de l'item (`downloadById` /
+ *   `getDownloadUrl` + `downloadToStream`), avec repli sur le downloadUrl
+ *   inline quand il est present (compatibilite / fakes de test).
+ * - Un fichier qu'on ne sait pas telecharger n'est JAMAIS ignore en silence :
+ *   il compte en erreur, un evenement `error` est emis, et le deltaLink
+ *   n'est pas avance (le run suivant retentera). Seuls les raccourcis Graph
+ *   (`remoteItem`, sans facet `file`) sont ignores silencieusement.
+ * - Etat versionne (`v2|...`) : les tokens delta persistes par l'ancien
+ *   moteur (qui perdait tous les fichiers) sont invalides -> rescan complet
+ *   automatique au premier run apres correctif.
  * - Suppressions distantes : appliquees seulement si `includeDeleted` = true.
  * - Tous les chemins distants sont nettoyes via safePath (anti-traversal).
  *
@@ -36,7 +48,10 @@ function defaultSyncDir() {
 }
 
 function stateKeyFor(cfg) {
-  return [cfg.sourcePath || '/', cfg.targetSubdir || '', cfg.includeDeleted ? '1' : '0'].join('|');
+  // v2 : invalide les deltaLink persistes par l'ancien moteur buggue (qui
+  // ignorait tous les fichiers du delta). Le premier run apres correctif
+  // repart donc en scan complet et recupere les fichiers perdus.
+  return ['v2', cfg.sourcePath || '/', cfg.targetSubdir || '', cfg.includeDeleted ? '1' : '0'].join('|');
 }
 
 function parentSegmentsOf(item) {
@@ -267,6 +282,17 @@ function createEngine(deps) {
       current.speedBps = computeSpeed();
       current.currentFile = null;
 
+      // Ne JAMAIS avancer le deltaLink si des items ont echoue : sinon les
+      // fichiers ignores seraient perdus jusqu'au prochain rescan complet.
+      // Le jeton conserve est celui du debut de run (reprise sans perte).
+      if (failures.length > 0 && !opts.forceFull) {
+        emit(opts.onProgress, {
+          phase: 'listing',
+          message: failures.length + ' fichier(s) en erreur : jeton delta conserve, le prochain run retentera.',
+        });
+        finalDeltaLink = initialLink;
+      }
+
       stateStore.updateState({
         deltaLink: finalDeltaLink,
         stateKey: key,
@@ -342,8 +368,11 @@ function createEngine(deps) {
       return;
     }
 
-    var downloadUrl = item['@microsoft.graph.downloadUrl'];
-    if (!downloadUrl) return; // rien a telecharger (ex. raccourci Graph)
+    // Raccourcis Graph ("remoteItem", pas de facet file/folder) : rien a
+    // telecharger, ignore silencieusement (comportement voulu, documente).
+    if (!item.file && !item.folder && item.remoteItem) {
+      return;
+    }
 
     var expectedSize = item.size != null ? item.size : null;
     if (expectedSize != null && sameSize(target, expectedSize)) {
@@ -367,10 +396,46 @@ function createEngine(deps) {
       });
     };
     var beforeBytes = sumCompletedBytes();
-    await graphClient.downloadToStream(downloadUrl, target, expectedSize, syncDir, onBytes);
+    await downloadResolved(item, target, expectedSize, onBytes);
     current.bytesDownloaded = beforeBytes + (expectedSize || 0);
     current.stats.downloaded += 1;
     current.currentFile = null;
+  }
+
+  /**
+   * Telecharge un fichier delta en resolvant son URL :
+   * 1) `downloadById(id, ...)` quand le client le fournit (cas reel Graph :
+   *    le delta ne contient pas de downloadUrl) ;
+   * 2) sinon `getDownloadUrl(id)` + `downloadToStream(url, ...)` ;
+   * 3) sinon le `@microsoft.graph.downloadUrl` inline quand il est present
+   *    (compatibilite anciens fakes / reponses unitaires).
+   * Le delta contient toujours `id` + `file` : si aucune de ces voies n'est
+   * disponible, on leve une erreur EXPLICITE (comptee + journalisee par le
+   * run) au lieu d'ignorer le fichier en silence — c'etait le bug historique.
+   */
+  async function downloadResolved(item, target, expectedSize, onBytes) {
+    var itemId = item && item.id ? String(item.id) : null;
+    var onProgress = typeof onBytes === 'function' ? onBytes : null;
+    if (typeof graphClient.downloadById === 'function' && itemId) {
+      return graphClient.downloadById(itemId, target, expectedSize, syncDir, onProgress);
+    }
+    if (typeof graphClient.getDownloadUrl === 'function' && itemId) {
+      var resolvedUrl = await graphClient.getDownloadUrl(itemId);
+      return graphClient.downloadToStream(resolvedUrl, target, expectedSize, syncDir, onProgress);
+    }
+    var inlineUrl = item && item['@microsoft.graph.downloadUrl'];
+    if (inlineUrl) {
+      return graphClient.downloadToStream(inlineUrl, target, expectedSize, syncDir, onProgress);
+    }
+    if (typeof graphClient.downloadToStream === 'function') {
+      // Client minimal sans resolution par id ni downloadUrl inline : rien
+      // de telechargeable -> erreur visible immediatement (pas de perte).
+      throw new Error(
+        'URL de telechargement introuvable pour "' + ((item && item.name) || '?') + '" ' +
+        '(item delta sans downloadUrl et client Graph sans downloadById/getDownloadUrl)'
+      );
+    }
+    throw new Error('Client Graph incapable de telecharger "' + ((item && item.name) || '?') + '"');
   }
 
   function sumCompletedBytes() {

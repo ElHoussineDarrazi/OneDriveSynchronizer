@@ -30,7 +30,7 @@ describe('AppComponent', () => {
     app.authLoading = false;
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain('OneDriveSynchronizer');
+    expect(compiled.querySelector('.login-card h1')?.textContent).toContain('OneDriveSynchronizer');
     expect(compiled.querySelector('.btn-microsoft')?.textContent).toContain('Se connecter avec Microsoft');
   });
 
