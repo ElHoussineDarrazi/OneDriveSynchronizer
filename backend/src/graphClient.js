@@ -12,6 +12,10 @@ const { assertInsideDir } = require('./safePath');
  *   Si `initialLink` est fourni, la reprise se fait dessus ; sinon scan complet.
  * - downloadToStream(downloadUrl, destPath) : telecharge un fichier vers
  *   `destPath + ".part"` puis renomme atomiquement. Verifie la taille si connue.
+ * - downloadById(itemId, destPath, ...) / getDownloadUrl(itemId) : resolvent
+ *   l'URL de telechargement d'un item delta (le delta Graph ne fournit PAS
+ *   `@microsoft.graph.downloadUrl`) via
+ *   `GET /me/drive/items/{id}/content` (redirection 302 pre-authentifiee).
  * - listFolderChildren(folderPath) : enfants directs d'un dossier (navigateur UI).
  *
  * Le `getAccessToken` est injecte (voir auth.js) pour garder ce module testable
@@ -178,11 +182,152 @@ function createGraphClient(deps) {
     return destPath;
   }
 
+  /**
+   * Resout l'URL pre-authentifiee d'un item via
+   * `GET /me/drive/items/{id}/content` : Graph repond 302 (Location = URL
+   * de telechargement temporaire, sans Authorization). `redirect: 'manual'`
+   * est indispensable pour capter Location sans suivre la redirection avec
+   * le header Authorization. En repli (certains environnements suivent la
+   * redirection malgre `manual`), une reponse 200 directe est acceptee : on
+   * renvoie alors l'URL /content elle-meme (downloadById, lui, gere ce cas
+   * en consommant directement le corps de la reponse).
+   */
+  async function getDownloadUrl(itemId) {
+    var token = await getAccessToken();
+    if (!token) {
+      var e = new Error('not_authenticated');
+      e.code = 'not_authenticated';
+      throw e;
+    }
+    var pathOnly = '/me/drive/items/' + encodeURIComponent(String(itemId)) + '/content';
+    var url = baseUrl + pathOnly;
+    var res = await fetchImpl(url, {
+      headers: { Authorization: 'Bearer ' + token },
+      redirect: 'manual',
+    });
+    if (res.status === 302 || res.status === 301 || res.status === 307 || res.status === 308) {
+      var location = res.headers && typeof res.headers.get === 'function'
+        ? res.headers.get('location')
+        : null;
+      if (location) return location;
+      throw new Error('Graph ' + pathOnly + ' HTTP ' + res.status + ' : redirection sans Location');
+    }
+    if (!res.ok) {
+      var text = '';
+      try { text = await res.text(); } catch (e2) { /* ignore */ }
+      var json = {};
+      try { json = JSON.parse(text); } catch (e3) { /* ignore */ }
+      var detail = (json.error && json.error.message) || text.slice(0, 300);
+      var err = new Error('Graph ' + pathOnly + ' HTTP ' + res.status + ' : ' + detail);
+      err.status = res.status;
+      throw err;
+    }
+    // Reponse 200 directe (redirection deja suivie) : renvoyer l'URL /content.
+    return url;
+  }
+
+  /**
+   * Telecharge un item delta par son id : resout l'URL pre-authentifiee via
+   * GET /me/drive/items/{id}/content (302 manuel), puis telecharge le corps
+   * SANS en-tete Authorization (URL signee). Meme contrat que
+   * downloadToStream (.part + rename atomique + controle de taille).
+   * Signature : downloadById(id, dest, expectedSize, syncRoot, onProgress).
+   */
+  async function downloadById(itemId, destPath, expectedSize, syncRoot, onProgress) {
+    if (typeof syncRoot === 'function') { onProgress = syncRoot; syncRoot = null; }
+    if (syncRoot) assertInsideDir(syncRoot, destPath);
+    var token = await getAccessToken();
+    if (!token) {
+      var e = new Error('not_authenticated');
+      e.code = 'not_authenticated';
+      throw e;
+    }
+    var pathOnly = '/me/drive/items/' + encodeURIComponent(String(itemId)) + '/content';
+    var res = await fetchImpl(baseUrl + pathOnly, {
+      headers: { Authorization: 'Bearer ' + token },
+      redirect: 'manual',
+    });
+    var downloadUrl = null;
+    if (res.status === 302 || res.status === 301 || res.status === 307 || res.status === 308) {
+      downloadUrl = res.headers && typeof res.headers.get === 'function'
+        ? res.headers.get('location')
+        : null;
+      if (!downloadUrl) {
+        throw new Error('Graph ' + pathOnly + ' HTTP ' + res.status + ' : redirection sans Location');
+      }
+    } else if (!res.ok) {
+      var text = '';
+      try { text = await res.text(); } catch (e2) { /* ignore */ }
+      var json = {};
+      try { json = JSON.parse(text); } catch (e3) { /* ignore */ }
+      var detail = (json.error && json.error.message) || text.slice(0, 300);
+      var err = new Error('Graph ' + pathOnly + ' HTTP ' + res.status + ' : ' + detail);
+      err.status = res.status;
+      throw err;
+    }
+    // Reponse 200 : le fetch a suivi la redirection, le corps est deja la.
+    if (!downloadUrl) {
+      return streamBodyToFile(res, destPath, expectedSize, syncRoot, onProgress);
+    }
+    // URL signee : NE PAS renvoyer Authorization (elle rejetterait la requete).
+    var fileRes = await fetchImpl(downloadUrl, { redirect: 'follow' });
+    if (!fileRes.ok) {
+      throw new Error('Telechargement HTTP ' + fileRes.status + ' pour ' + downloadUrl);
+    }
+    if (!fileRes.body) {
+      throw new Error('Reponse sans corps pour ' + downloadUrl);
+    }
+    return streamBodyToFile(fileRes, destPath, expectedSize, syncRoot, onProgress);
+  }
+
+  /** Ecrit le corps d'une reponse fetch vers `destPath + ".part"` puis renomme. */
+  async function streamBodyToFile(res, destPath, expectedSize, syncRootArg, onProgress) {
+    if (typeof syncRootArg === 'function') { onProgress = syncRootArg; syncRootArg = null; }
+    if (syncRootArg) assertInsideDir(syncRootArg, destPath);
+    var dir = path.dirname(destPath);
+    await fs.promises.mkdir(dir, { recursive: true });
+    var tmpPath = destPath + '.part';
+    var source;
+    if (typeof Readable.fromWeb === 'function' && res.body) {
+      source = Readable.fromWeb(res.body);
+    } else {
+      var buf = Buffer.from(await res.arrayBuffer());
+      source = Readable.from([buf]);
+    }
+    var totalBytes = expectedSize != null ? expectedSize : null;
+    var bytesDownloaded = 0;
+    var counter = new (require('stream').Transform)({
+      transform: function (chunk, enc, cb) {
+        bytesDownloaded += chunk.length;
+        if (typeof onProgress === 'function') {
+          try { onProgress({ bytesDownloaded: bytesDownloaded, totalBytes: totalBytes }); } catch (e) { /* ignore */ }
+        }
+        cb(null, chunk);
+      },
+    });
+    var dest = fs.createWriteStream(tmpPath);
+    await pipeline(source, counter, dest);
+    if (expectedSize != null) {
+      var st = await fs.promises.stat(tmpPath);
+      if (st.size !== expectedSize) {
+        try { await fs.promises.unlink(tmpPath); } catch (e) { /* ignore */ }
+        throw new Error(
+          'Taille incomplete pour ' + path.basename(destPath) +
+          ' : ' + st.size + ' / ' + expectedSize + ' octets'
+        );
+      }
+    }
+    await fs.promises.rename(tmpPath, destPath);
+    return destPath;
+  }
+
   return {
     graphGet: graphGet,
     listFolderChildren: listFolderChildren,
     getDeltaPages: getDeltaPages,
     downloadToStream: downloadToStream,
+    downloadById: downloadById,
+    getDownloadUrl: getDownloadUrl,
     childrenEndpoint: childrenEndpoint,
     deltaEndpoint: deltaEndpoint,
   };
