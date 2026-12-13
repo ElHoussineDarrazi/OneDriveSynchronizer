@@ -45,12 +45,37 @@ describe('AppComponent', () => {
     expect(app.parentPath()).toBe('/');
   });
 
-  it('formatSize() met en forme les tailles', () => {
+  it('formatSize() / formatSpeed() / formatDuration() met en forme', () => {
     const fixture = TestBed.createComponent(AppComponent);
     const app = fixture.componentInstance;
     expect(app.formatSize(null)).toBe('—');
     expect(app.formatSize(512)).toBe('512 o');
     expect(app.formatSize(2048)).toContain('Ko');
     expect(app.formatSize(5 * 1024 * 1024)).toContain('Mo');
+    expect(app.formatSpeed(0)).toBe('—');
+    expect(app.formatSpeed(2048)).toContain('/s');
+    expect(app.formatDuration(45000)).toBe('45 s');
+    expect(app.formatDuration(125000)).toContain('min');
+  });
+
+  it('overallPercent() calcule la progression par fichiers puis par octets', () => {
+    const fixture = TestBed.createComponent(AppComponent);
+    const app = fixture.componentInstance;
+    app.run = {
+      runId: 'r1', running: true, phase: 'download', startedAt: new Date().toISOString(),
+      elapsedMs: 0, durationMs: null, config: null,
+      stats: { downloaded: 1, skipped: 1, deleted: 0, errors: 0, processed: 2, total: 4, totalBytes: 1000 },
+      totalBytes: 1000, currentFile: null, bytesDownloaded: 500, speedBps: 0, aborted: false,
+    } as any;
+    expect(app.overallPercent).toBe(50);
+    expect(app.bytesPercent).toBe(50);
+  });
+
+  it('phaseLabel() traduit les phases du run', () => {
+    const fixture = TestBed.createComponent(AppComponent);
+    const app = fixture.componentInstance;
+    expect(app.phaseLabel('listing')).toContain('Lecture');
+    expect(app.phaseLabel('done')).toBe('Terminé');
+    expect(app.phaseLabel('aborted')).toBe('Arrêté');
   });
 });

@@ -14,12 +14,81 @@
   </div>
 
   <div *ngIf="loggedIn && !showConfigPage" class="dashboard">
-    <h2>Tableau de bord</h2>
-    <p class="subtitle">
-      Connecté<ng-container *ngIf="userName"> en tant que <strong>{{ userName }}</strong></ng-container><ng-container *ngIf="userMail"> ({{ userMail }})</ng-container>
-    </p>
+    <div class="dash-head">
+      <div>
+        <h2>Tableau de bord</h2>
+        <p class="subtitle">
+          Connecté<ng-container *ngIf="userName"> en tant que <strong>{{ userName }}</strong></ng-container><ng-container *ngIf="userMail"> ({{ userMail }})</ng-container>
+        </p>
+      </div>
+      <span class="live-dot" [class.live-on]="liveConnected" [title]="liveConnected ? 'Temps réel connecté' : 'Temps réel déconnecté'"></span>
+    </div>
 
-    <div *ngIf="syncStatus" class="status-card">
+    <!-- Console de synchronisation temps reel -->
+    <section class="sync-console" *ngIf="run">
+      <div class="console-head">
+        <h3>
+          <span class="pulse" *ngIf="run.running"></span>
+          {{ phaseLabel(run.phase) }}
+        </h3>
+        <span class="phase-badge" [attr.data-phase]="run.phase">{{ run.phase }}</span>
+      </div>
+
+      <div class="progress-block">
+        <div class="progress-labels">
+          <span>Progression globale</span>
+          <span>{{ overallPercent }} %</span>
+        </div>
+        <div class="progress-track" role="progressbar" [attr.aria-valuenow]="overallPercent" aria-valuemin="0" aria-valuemax="100">
+          <div class="progress-fill" [style.width.%]="overallPercent"></div>
+        </div>
+        <div class="counters">
+          <span><strong>{{ run.stats.downloaded }}</strong> téléchargé(s)</span>
+          <span><strong>{{ run.stats.skipped }}</strong> inchangé(s)</span>
+          <span><strong>{{ run.stats.deleted }}</strong> supprimé(s)</span>
+          <span><strong>{{ run.stats.errors }}</strong> erreur(s)</span>
+          <span><strong>{{ run.stats.processed || 0 }} / {{ run.stats.total }}</strong> fichiers</span>
+        </div>
+      </div>
+
+      <div class="progress-block" *ngIf="totalBytesLabel > 0">
+        <div class="progress-labels">
+          <span>Volume transféré</span>
+          <span>{{ bytesPercent }} % — {{ formatSize(run.bytesDownloaded) }} / {{ formatSize(totalBytesLabel) }}</span>
+        </div>
+        <div class="progress-track thin" role="progressbar" [attr.aria-valuenow]="bytesPercent" aria-valuemin="0" aria-valuemax="100">
+          <div class="progress-fill alt" [style.width.%]="bytesPercent"></div>
+        </div>
+      </div>
+
+      <div class="current-file" *ngIf="run.currentFile">
+        <div class="cf-head">
+          <span class="cf-icon">{{ run.currentFile.kind === 'delete' ? '🗑' : '⬇' }}</span>
+          <span class="cf-name" [title]="run.currentFile.path || run.currentFile.name || ''">{{ run.currentFile.name || run.currentFile.path }}</span>
+          <span class="cf-size" *ngIf="run.currentFile.size != null">{{ formatSize(run.currentFile.bytesDownloaded) }} / {{ formatSize(run.currentFile.size) }}</span>
+        </div>
+        <div class="progress-track thin" *ngIf="run.currentFile.size != null && run.currentFile.size > 0">
+          <div class="progress-fill file" [style.width.%]="currentFilePercent"></div>
+        </div>
+      </div>
+      <p class="subtitle" *ngIf="run.running && !run.currentFile">Traitement du prochain élément…</p>
+
+      <div class="metrics">
+        <div class="metric"><span class="metric-label">Vitesse</span><strong>{{ formatSpeed(run.speedBps) }}</strong></div>
+        <div class="metric"><span class="metric-label">Durée écoulée</span><strong>{{ elapsedLabel }}</strong></div>
+        <div class="metric"><span class="metric-label">Reste estimé</span><strong>{{ etaLabel }}</strong></div>
+        <div class="metric"><span class="metric-label">Démarré le</span><strong *ngIf="run.startedAt">{{ run.startedAt | date:'dd/MM/yyyy HH:mm:ss' }}</strong><strong *ngIf="!run.startedAt">—</strong></div>
+      </div>
+
+      <div class="actions console-actions">
+        <button *ngIf="!run.running" (click)="showConfig()">Configurer / lancer une synchro</button>
+        <button *ngIf="run.running" class="btn-danger" (click)="cancelSync()">Arrêter la synchronisation</button>
+        <button class="btn-secondary" (click)="refreshSyncStatus(); loadHistory()">Actualiser</button>
+      </div>
+      <p *ngIf="syncError" class="auth-error">{{ syncError }}</p>
+    </section>
+
+    <div *ngIf="syncStatus && !run" class="status-card">
       <h3>État de la synchronisation</h3>
       <p *ngIf="syncStatus.config">
         Source : <code>{{ syncStatus.config.sourcePath }}</code>
@@ -27,22 +96,55 @@
         <ng-container *ngIf="!syncStatus.config.targetSubdir"> → <code>{{ syncStatus.syncDir }}</code></ng-container>
       </p>
       <p *ngIf="!syncStatus.config" class="subtitle">Aucune synchronisation configurée pour le moment.</p>
-      <p *ngIf="syncStatus.lastRunAt">
-        Dernier run : {{ syncStatus.lastRunAt | date:'dd/MM/yyyy HH:mm' }}
-        <ng-container *ngIf="syncStatus.lastStats">
-          — {{ syncStatus.lastStats.downloaded }} téléchargé(s),
-          {{ syncStatus.lastStats.skipped }} inchangé(s),
-          {{ syncStatus.lastStats.deleted }} supprimé(s),
-          {{ syncStatus.lastStats.errors }} erreur(s)
-        </ng-container>
-      </p>
-      <p *ngIf="syncStatus.lastErrors && syncStatus.lastErrors.length">
-        Erreurs du dernier run :
-      </p>
-      <ul *ngIf="syncStatus.lastErrors && syncStatus.lastErrors.length" class="error-list">
-        <li *ngFor="let e of syncStatus.lastErrors">{{ e.name }} — {{ e.message }}</li>
-      </ul>
     </div>
+
+    <div class="two-cols">
+      <section class="panel">
+        <h3>Fichiers récents</h3>
+        <p class="subtitle" *ngIf="recentFiles.length === 0">Aucun fichier traité pour le moment. Lancez une synchronisation pour voir l’activité en direct.</p>
+        <ul class="file-list" *ngIf="recentFiles.length > 0">
+          <li *ngFor="let f of recentFiles" [attr.data-kind]="f.kind">
+            <span class="file-kind">{{ f.kind === 'delete' ? '🗑' : (f.kind === 'skip' ? '•' : '⬇') }}</span>
+            <span class="file-name" [title]="f.path || f.name">{{ f.name }}</span>
+            <span class="file-size">{{ formatSize(f.size) }}</span>
+            <span class="file-at">{{ f.at }}</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="panel">
+        <h3>Journal en direct</h3>
+        <p class="subtitle" *ngIf="journal.length === 0">Le journal des événements apparaîtra ici pendant la synchronisation.</p>
+        <ul class="journal" *ngIf="journal.length > 0">
+          <li *ngFor="let j of journal" [attr.data-kind]="j.kind">
+            <span class="journal-time">{{ j.time }}</span>
+            <span class="journal-msg">{{ j.message }}</span>
+          </li>
+        </ul>
+      </section>
+    </div>
+
+    <section class="panel" *ngIf="history.length > 0">
+      <h3>Historique des synchronisations</h3>
+      <table class="history-table">
+        <thead>
+          <tr><th>Date</th><th>Source</th><th>Résultat</th><th>Durée</th></tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let h of history">
+            <td>{{ h.finishedAt | date:'dd/MM/yyyy HH:mm' }}</td>
+            <td><code>{{ h.sourcePath }}</code></td>
+            <td>
+              <span *ngIf="h.aborted" class="badge warn">arrêté</span>
+              <ng-container *ngIf="!h.aborted">
+                {{ h.stats.downloaded }} ↓ · {{ h.stats.skipped }} inchangé(s) · {{ h.stats.errors }} erreur(s)
+              </ng-container>
+            </td>
+            <td>{{ formatDuration(h.durationMs) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
 
     <div class="actions">
       <button (click)="showConfig()">Configurer la synchronisation</button>
@@ -94,13 +196,24 @@
 
       <div class="actions">
         <button (click)="saveConfig()">Enregistrer la configuration</button>
-        <button class="btn-secondary" (click)="runSync(false)" [disabled]="syncing">Synchroniser maintenant</button>
-        <button class="btn-secondary" (click)="runSync(true)" [disabled]="syncing">Forcer un rescan complet</button>
+        <button (click)="runSync(false)" [disabled]="syncing || run?.running">Synchroniser maintenant</button>
+        <button class="btn-secondary" (click)="runSync(true)" [disabled]="syncing || run?.running">Forcer un rescan complet</button>
+        <button class="btn-danger" *ngIf="run?.running" (click)="cancelSync()">Arrêter</button>
+      </div>
+
+      <!-- Mini progression visible aussi sur la page de configuration -->
+      <div *ngIf="run?.running" class="mini-progress">
+        <div class="progress-labels">
+          <span>{{ phaseLabel(run!.phase) }} — {{ overallPercent }} %</span>
+          <span>{{ formatSpeed(run!.speedBps) }}</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" [style.width.%]="overallPercent"></div></div>
+        <p class="subtitle" *ngIf="run!.currentFile">⬇ {{ run!.currentFile.name }} ({{ formatSize(run!.currentFile.bytesDownloaded) }} / {{ formatSize(run!.currentFile.size) }})</p>
       </div>
 
       <p *ngIf="configSaved" class="success">Configuration enregistrée ✓</p>
       <p *ngIf="configError" class="auth-error">{{ configError }}</p>
-      <p *ngIf="syncing" class="subtitle">Synchronisation en cours…</p>
+      <p *ngIf="syncing && !run?.running" class="subtitle">Démarrage de la synchronisation…</p>
       <p *ngIf="syncError" class="auth-error">{{ syncError }}</p>
       <div *ngIf="syncResult" class="status-card">
         <p>

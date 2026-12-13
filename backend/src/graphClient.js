@@ -124,8 +124,14 @@ function createGraphClient(deps) {
    * Telecharge `downloadUrl` vers `destPath` via un fichier temporaire
    * "<dest>.part" puis rename (atomique sur le meme FS). Controle la taille
    * quand `expectedSize` est fourni.
+   *
+   * `onProgress` (optionnel) recoit des evenements de progression par octets :
+   *   { bytesDownloaded, totalBytes } — appeles au fur et a mesure du stream
+   *   (au plus ~1 fois par chunk considere). Le 5e argument historique
+   *   `syncRoot` reste accepte pour compatibilite.
    */
-  async function downloadToStream(downloadUrl, destPath, expectedSize, syncRoot) {
+  async function downloadToStream(downloadUrl, destPath, expectedSize, syncRoot, onProgress) {
+    if (typeof syncRoot === 'function') { onProgress = syncRoot; syncRoot = null; }
     if (syncRoot) assertInsideDir(syncRoot, destPath);
     var dir = path.dirname(destPath);
     await fs.promises.mkdir(dir, { recursive: true });
@@ -145,8 +151,19 @@ function createGraphClient(deps) {
       var buf = Buffer.from(await res.arrayBuffer());
       source = Readable.from([buf]);
     }
+    var totalBytes = expectedSize != null ? expectedSize : null;
+    var bytesDownloaded = 0;
+    var counter = new (require('stream').Transform)({
+      transform: function (chunk, enc, cb) {
+        bytesDownloaded += chunk.length;
+        if (typeof onProgress === 'function') {
+          try { onProgress({ bytesDownloaded: bytesDownloaded, totalBytes: totalBytes }); } catch (e) { /* ignore */ }
+        }
+        cb(null, chunk);
+      },
+    });
     var dest = fs.createWriteStream(tmpPath);
-    await pipeline(source, dest);
+    await pipeline(source, counter, dest);
     if (expectedSize != null) {
       var st = await fs.promises.stat(tmpPath);
       if (st.size !== expectedSize) {
