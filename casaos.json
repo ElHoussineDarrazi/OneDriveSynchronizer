@@ -2,23 +2,22 @@
   "name": "OneDriveSynchronizer",
   "services": {
     "backend": {
-      "build": {
-        "context": ".",
-        "dockerfile": "Dockerfile",
-        "target": "backend"
-      },
-      "ports": [{"internal": 3000, "external": 3000}],
-      "container_name": "onedrive-backend"
+      "image": "ghcr.io/elhoussinedarrazi/onedrive-synchronizer:backend",
+      "ports": [{ "internal": 3000, "external": 3000 }],
+      "container_name": "onedrive-backend",
+      "environment": {
+        "FRONTEND_URL": "https://<IP-NAS>:9443",
+        "REDIRECT_URI": "https://<IP-NAS>:9443/api/auth/callback"
+      }
     },
     "frontend": {
-      "build": {
-        "context": ".",
-        "dockerfile": "Dockerfile",
-        "target": "frontend"
-      },
-      "ports": [{"internal": 80, "external": 8080}],
-      "depends_on": ["backend"],
-      "container_name": "onedrive-frontend"
+      "image": "ghcr.io/elhoussinedarrazi/onedrive-synchronizer:frontend",
+      "ports": [
+        { "internal": 80, "external": 8080 },
+        { "internal": 443, "external": 9443 }
+      ],
+      "container_name": "onedrive-frontend",
+      "depends_on": ["backend"]
     }
   }
 }
