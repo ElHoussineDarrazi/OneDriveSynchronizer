@@ -17,7 +17,7 @@
       "ports": [
         {
           "target": 3000,
-          "published": "3000",
+          "published": 3000,
           "protocol": "tcp"
         }
       ],
@@ -75,12 +75,12 @@
       "ports": [
         {
           "target": 80,
-          "published": "8080",
+          "published": 8080,
           "protocol": "tcp"
         },
         {
           "target": 443,
-          "published": "9443",
+          "published": 9443,
           "protocol": "tcp"
         }
       ],
