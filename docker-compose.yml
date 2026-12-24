@@ -4,25 +4,15 @@ services:
     container_name: onedrive-backend
     restart: unless-stopped
     environment:
-      # Auth Microsoft (Entra ID) — définis dans un fichier .env a cote du compose
-      # (voir backend/.env.example). Laisse vide = connexion desactivee.
       MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
       MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
       MICROSOFT_TENANT: ${MICROSOFT_TENANT:-consumers}
       REDIRECT_URI: ${REDIRECT_URI:-http://192.168.1.118:3000/api/auth/callback}
       FRONTEND_URL: ${FRONTEND_URL:-https://192.168.1.118:9443}
       DATA_DIR: /app/data
-      # Racine locale des fichiers synchronises (dans le conteneur).
-      # Montee en volume ci-dessous : les fichiers survivent aux recreations.
       SYNC_DIR: /app/sync
     volumes:
-      # Tokens Microsoft + configuration + etat de synchro (deltaLink)
-      # persistes entre redemarrages (refresh token indispensable a la synchro).
       - ./backend/data:/app/data
-      # Fichiers OneDrive telecharges : miroir du chemin OneDrive complet
-      # sous SYNC_DIR[/<targetSubdir>]. Le chemin hote est configurable :
-      #   ONEDRIVE_SYNC_HOST_DIR=/volume1/OneDriveSync docker compose up -d
-      # ou via le fichier .env a cote du compose.
       - ${ONEDRIVE_SYNC_HOST_DIR:-./sync}:/app/sync
     ports:
       - "3000:3000"
@@ -34,17 +24,9 @@ services:
     depends_on:
       - backend
     environment:
-      # Port HOTE du HTTPS : doit correspondre au mapping ci-dessous.
-      # Defaut 9443 (8443 est souvent pris par Pi-hole sur CasaOS/DietPi).
       HTTPS_HOST_PORT: ${HTTPS_HOST_PORT:-9443}
     ports:
-      # HTTP : redirection 301 vers HTTPS si un certificat est monte
-      # (fallback HTTP pur sinon, voir docker-entrypoint.sh).
-      - "${HTTPS_HTTP_PORT:-8080}:80"
-      # HTTPS (443 dans le conteneur) : certificat auto-signe genere sur le NAS,
-      # monte depuis ./certs (jamais commite, voir .gitignore).
-      - "${HTTPS_HOST_PORT:-9443}:443"
+      - "8080:80"
+      - "9443:443"
     volumes:
-      # Certificat TLS du NAS (genere sur place, cle privee jamais transmise).
-      # Absent = l'entrypoint bascule en HTTP pur sur le port 80.
       - ./certs:/etc/nginx/certs:ro
