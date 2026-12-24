@@ -4,16 +4,16 @@ services:
     container_name: onedrive-backend
     restart: unless-stopped
     environment:
-      MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
-      MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
-      MICROSOFT_TENANT: ${MICROSOFT_TENANT:-consumers}
-      REDIRECT_URI: ${REDIRECT_URI:-https://192.168.1.118:9443/api/auth/callback}
-      FRONTEND_URL: ${FRONTEND_URL:-https://192.168.1.118:9443}
+      MICROSOFT_CLIENT_ID: fe27abd3-b983-4c74-b62d-811a58ec3a4b
+      MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET}
+      MICROSOFT_TENANT: consumers
+      REDIRECT_URI: https://192.168.1.118:9443/api/auth/callback
+      FRONTEND_URL: https://192.168.1.118:9443
       DATA_DIR: /app/data
       SYNC_DIR: /app/sync
     volumes:
       - ./backend/data:/app/data
-      - ${ONEDRIVE_SYNC_HOST_DIR:-./sync}:/app/sync
+      - ./sync:/app/sync
     ports:
       - "3000:3000"
 
@@ -24,7 +24,7 @@ services:
     depends_on:
       - backend
     environment:
-      HTTPS_HOST_PORT: ${HTTPS_HOST_PORT:-9443}
+      HTTPS_HOST_PORT: 9443
     ports:
       - "8080:80"
       - "9443:443"
