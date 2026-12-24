@@ -7,7 +7,7 @@ services:
       MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
       MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
       MICROSOFT_TENANT: ${MICROSOFT_TENANT:-consumers}
-      REDIRECT_URI: ${REDIRECT_URI:-http://192.168.1.118:3000/api/auth/callback}
+      REDIRECT_URI: ${REDIRECT_URI:-https://192.168.1.118:9443/api/auth/callback}
       FRONTEND_URL: ${FRONTEND_URL:-https://192.168.1.118:9443}
       DATA_DIR: /app/data
       SYNC_DIR: /app/sync
