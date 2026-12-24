@@ -1,4 +1,4 @@
-name: Build and Push Docker Image
+name: Build and Push Docker Images
 
 on:
   push:
@@ -11,6 +11,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+    strategy:
+      matrix:
+        target: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
       - name: Set up Docker Buildx
@@ -27,14 +30,13 @@ jobs:
         with:
           images: ghcr.io/elhoussinedarrazi/onedrive-synchronizer
           tags: |
-            type=raw,value=latest
-            type=ref,event=branch
+            type=raw,value=${{ matrix.target }}
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
-          target: frontend
-          push: true
+          target: ${{ matrix.target }}
+          push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
