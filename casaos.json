@@ -4,22 +4,154 @@
     "backend": {
       "image": "ghcr.io/elhoussinedarrazi/onedrive-synchronizer",
       "tag": "backend",
-      "ports": [{ "internal": 3000, "external": 3000 }],
       "container_name": "onedrive-backend",
-      "environment": {
-        "FRONTEND_URL": "https://<IP-NAS>:9443",
-        "REDIRECT_URI": "https://<IP-NAS>:9443/api/auth/callback"
+      "restart": "unless-stopped",
+      "environment": [
+        "MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID}",
+        "MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET}",
+        "MICROSOFT_TENANT=${MICROSOFT_TENANT:-consumers}",
+        "REDIRECT_URI=${REDIRECT_URI:-https://<IP-NAS>:9443/api/auth/callback}",
+        "FRONTEND_URL=${FRONTEND_URL:-https://<IP-NAS>:9443}",
+        "DATA_DIR=/app/data",
+        "SYNC_DIR=/app/sync"
+      ],
+      "ports": [
+        {
+          "target": 3000,
+          "published": "3000",
+          "protocol": "tcp"
+        }
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/DATA/AppData/onedrive-synchronizer/backend/data",
+          "target": "/app/data"
+        },
+        {
+          "type": "bind",
+          "source": "/DATA/AppData/onedrive-synchronizer/sync",
+          "target": "/app/sync"
+        }
+      ],
+      "x-casaos": {
+        "ports": [
+          {
+            "container": "3000",
+            "description": {
+              "en_US": "Backend API Port",
+              "fr_FR": "Port API backend"
+            },
+            "protocol": "tcp"
+          }
+        ],
+        "volumes": [
+          {
+            "container": "/app/data",
+            "description": {
+              "en_US": "Backend data (tokens, config, sync state)",
+              "fr_FR": "Données backend (tokens, config, état synchro)"
+            }
+          },
+          {
+            "container": "/app/sync",
+            "description": {
+              "en_US": "Synced OneDrive files",
+              "fr_FR": "Fichiers OneDrive synchronisés"
+            }
+          }
+        ]
       }
     },
     "frontend": {
       "image": "ghcr.io/elhoussinedarrazi/onedrive-synchronizer",
       "tag": "frontend",
-      "ports": [
-        { "internal": 80, "external": 8080 },
-        { "internal": 443, "external": 9443 }
-      ],
       "container_name": "onedrive-frontend",
-      "depends_on": ["backend"]
+      "restart": "unless-stopped",
+      "depends_on": [
+        "backend"
+      ],
+      "environment": [
+        "HTTPS_HOST_PORT=9443"
+      ],
+      "ports": [
+        {
+          "target": 80,
+          "published": "8080",
+          "protocol": "tcp"
+        },
+        {
+          "target": 443,
+          "published": "9443",
+          "protocol": "tcp"
+        }
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/DATA/AppData/onedrive-synchronizer/certs",
+          "target": "/etc/nginx/certs",
+          "read_only": true
+        }
+      ],
+      "x-casaos": {
+        "ports": [
+          {
+            "container": "80",
+            "description": {
+              "en_US": "Frontend HTTP Port (redirects to HTTPS)",
+              "fr_FR": "Port HTTP frontend (redirige vers HTTPS)"
+            },
+            "protocol": "tcp"
+          },
+          {
+            "container": "443",
+            "description": {
+              "en_US": "Frontend HTTPS Port",
+              "fr_FR": "Port HTTPS frontend"
+            },
+            "protocol": "tcp"
+          }
+        ],
+        "volumes": [
+          {
+            "container": "/etc/nginx/certs",
+            "description": {
+              "en_US": "TLS certificates (auto-signed)",
+              "fr_FR": "Certificats TLS (auto-signés)"
+            }
+          }
+        ]
+      }
     }
+  },
+  "x-casaos": {
+    "architectures": [
+      "amd64",
+      "arm64"
+    ],
+    "author": "El Houssine DARRAZI",
+    "category": "Utilities",
+    "description": {
+      "en_US": "Synchronize OneDrive content to your local server (NAS / CasaOS). Mirror of the full OneDrive path. Manual sync trigger, delta-based sync, browse OneDrive folders from the web UI.",
+      "fr_FR": "Synchronise le contenu de OneDrive vers votre serveur local (NAS / CasaOS). Miroir du chemin complet OneDrive. Déclenchement manuel, synchro basée sur delta, navigation des dossiers OneDrive depuis l'interface web."
+    },
+    "developer": "El Houssine DARRAZI",
+    "icon": "https://raw.githubusercontent.com/ElHoussineDarrazi/OneDriveSynchronizer/main/frontend/public/favicon.ico",
+    "index": "/",
+    "is_uncontrolled": false,
+    "main": "frontend",
+    "port_map": "9443",
+    "scheme": "https",
+    "store_app_id": "onedrive-synchronizer",
+    "tagline": {
+      "en_US": "Synchronize OneDrive content to your local server.",
+      "fr_FR": "Synchronise le contenu OneDrive vers votre serveur local."
+    },
+    "title": {
+      "en_US": "OneDriveSynchronizer",
+      "fr_FR": "OneDriveSynchronizer"
+    },
+    "website": "https://github.com/ElHoussineDarrazi/OneDriveSynchronizer"
   }
 }
