@@ -2,7 +2,8 @@
   "name": "OneDriveSynchronizer",
   "services": {
     "backend": {
-      "image": "ghcr.io/elhoussinedarrazi/onedrive-synchronizer:backend",
+      "image": "ghcr.io/elhoussinedarrazi/onedrive-synchronizer",
+      "tag": "backend",
       "ports": [{ "internal": 3000, "external": 3000 }],
       "container_name": "onedrive-backend",
       "environment": {
@@ -11,7 +12,8 @@
       }
     },
     "frontend": {
-      "image": "ghcr.io/elhoussinedarrazi/onedrive-synchronizer:frontend",
+      "image": "ghcr.io/elhoussinedarrazi/onedrive-synchronizer",
+      "tag": "frontend",
       "ports": [
         { "internal": 80, "external": 8080 },
         { "internal": 443, "external": 9443 }
