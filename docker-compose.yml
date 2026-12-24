@@ -1,8 +1,6 @@
 services:
   backend:
-    build:
-      context: .
-      target: backend
+    image: ghcr.io/elhoussinedarrazi/onedrive-synchronizer-backend:v1.0.0
     container_name: onedrive-backend
     restart: unless-stopped
     environment:
@@ -30,9 +28,7 @@ services:
       - "3000:3000"
 
   frontend:
-    build:
-      context: .
-      target: frontend
+    image: ghcr.io/elhoussinedarrazi/onedrive-synchronizer-frontend:v1.0.0
     container_name: onedrive-frontend
     restart: unless-stopped
     depends_on:
