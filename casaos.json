@@ -2,8 +2,7 @@
   "name": "OneDriveSynchronizer",
   "services": {
     "backend": {
-      "image": "ghcr.io/elhoussinedarrazi/onedrive-synchronizer",
-      "tag": "backend",
+      "image": "ghcr.io/elhoussinedarrazi/onedrive-synchronizer:backend",
       "container_name": "onedrive-backend",
       "restart": "unless-stopped",
       "environment": [
@@ -64,8 +63,7 @@
       }
     },
     "frontend": {
-      "image": "ghcr.io/elhoussinedarrazi/onedrive-synchronizer",
-      "tag": "frontend",
+      "image": "ghcr.io/elhoussinedarrazi/onedrive-synchronizer:frontend",
       "container_name": "onedrive-frontend",
       "restart": "unless-stopped",
       "depends_on": [
