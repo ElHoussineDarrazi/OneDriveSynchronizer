@@ -13,7 +13,11 @@ jobs:
       packages: write
     strategy:
       matrix:
-        target: [backend, frontend]
+        include:
+          - target: backend
+            image: ghcr.io/elhoussinedarrazi/onedrive-synchronizer-backend
+          - target: frontend
+            image: ghcr.io/elhoussinedarrazi/onedrive-synchronizer-frontend
     steps:
       - uses: actions/checkout@v4
       - name: Set up Docker Buildx
@@ -28,9 +32,10 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/elhoussinedarrazi/onedrive-synchronizer
+          images: ${{ matrix.image }}
           tags: |
-            type=raw,value=${{ matrix.target }}
+            type=raw,value=v1.0.0
+            type=raw,value=latest
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
